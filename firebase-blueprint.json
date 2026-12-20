@@ -1,0 +1,382 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered user profile and block flag. Users cannot self-assign roles or modify blocked status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "description": "Lowercase verified email" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "photoUrl": { "type": "string", "description": "HTTPS avatar URL" },
+        "blocked": { "type": "boolean", "description": "Whether user is blocked from commenting or reporting" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "email", "displayName", "blocked", "createdAt", "updatedAt"]
+    },
+    "BookmarkItem": {
+      "title": "BookmarkItem",
+      "description": "User-scoped saved bookmark item.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string" },
+        "itemType": { "type": "string", "enum": ["chapter", "job", "prompt", "service", "income_site"] },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "itemType", "title", "createdAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Staff role and module permission matrix keyed by lowercase email.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "moderator"] },
+        "active": { "type": "boolean" },
+        "canPublish": { "type": "boolean" },
+        "canDelete": { "type": "boolean" },
+        "canManageUsers": { "type": "boolean" },
+        "canManageAds": { "type": "boolean" },
+        "canModerate": { "type": "boolean" },
+        "canEditContent": { "type": "boolean" },
+        "addedBy": { "type": "string" },
+        "addedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "active", "addedBy", "addedAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Critical administrative audit record.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expireAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    },
+    "Section": {
+      "title": "Section",
+      "description": "Top-level dynamic section (Learning or Creator).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "slug": { "type": "string" },
+        "description": { "type": "string" },
+        "order": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "order", "published", "createdAt", "updatedAt"]
+    },
+    "Subsection": {
+      "title": "Subsection",
+      "description": "Dynamic subsection under a section.",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "order": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionId", "title", "order", "published", "createdAt", "updatedAt"]
+    },
+    "Chapter": {
+      "title": "Chapter",
+      "description": "Ordered chapter with Markdown explanation and creator attribution.",
+      "type": "object",
+      "properties": {
+        "sectionId": { "type": "string" },
+        "subsectionId": { "type": "string" },
+        "title": { "type": "string" },
+        "markdownBody": { "type": "string" },
+        "tags": { "type": "array" },
+        "order": { "type": "integer" },
+        "creatorName": { "type": "string" },
+        "creatorSourceUrl": { "type": "string" },
+        "published": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionId", "subsectionId", "title", "order", "published", "createdAt", "updatedAt"]
+    },
+    "Resource": {
+      "title": "Resource",
+      "description": "PDF, video, link, or text resource linked to a chapter.",
+      "type": "object",
+      "properties": {
+        "chapterId": { "type": "string" },
+        "title": { "type": "string" },
+        "resourceType": { "type": "string", "enum": ["pdf", "video", "link", "text"] },
+        "primaryUrl": { "type": "string" },
+        "telegramUrl": { "type": "string" },
+        "whatsappUrl": { "type": "string" },
+        "videoProvider": { "type": "string", "enum": ["youtube", "cloudflare_r2", "external", "none"] },
+        "creatorName": { "type": "string" },
+        "creatorUrl": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chapterId", "title", "resourceType", "primaryUrl", "published", "createdAt", "updatedAt"]
+    },
+    "JobPost": {
+      "title": "JobPost",
+      "description": "Job circular listing with category, deadline, salary, and apply link.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "organization": { "type": "string" },
+        "category": { "type": "string", "enum": ["govt", "bank", "private", "ngo", "teacher", "defense"] },
+        "deadline": { "type": "string" },
+        "salary": { "type": "string" },
+        "eligibility": { "type": "string" },
+        "ageLimit": { "type": "string" },
+        "applyUrl": { "type": "string" },
+        "circularUrl": { "type": "string" },
+        "syllabusUrl": { "type": "string" },
+        "resultUrl": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "organization", "category", "deadline", "published", "createdAt", "updatedAt"]
+    },
+    "PromptItem": {
+      "title": "PromptItem",
+      "description": "AI prompt card with sample HTTPS image URL and category.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "promptText": { "type": "string" },
+        "sampleImageUrl": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "promptText", "published", "createdAt", "updatedAt"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Service offering with transparent pricing, contact, and consented testimonial.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "price": { "type": "string" },
+        "contactUrl": { "type": "string" },
+        "testimonial": { "type": "string" },
+        "customerConsent": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "price", "contactUrl", "customerConsent", "published", "createdAt", "updatedAt"]
+    },
+    "IncomeSite": {
+      "title": "IncomeSite",
+      "description": "Free income site directory with risk label and disclosure.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "link": { "type": "string" },
+        "workType": { "type": "string" },
+        "paymentMethods": { "type": "string" },
+        "minWithdrawal": { "type": "string" },
+        "worksFromBangladesh": { "type": "boolean" },
+        "howTo": { "type": "string" },
+        "riskLabel": { "type": "string", "enum": ["verified", "caution"] },
+        "referralDisclosure": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "link", "workType", "riskLabel", "worksFromBangladesh", "published", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Moderated user comment with deterministic uid_itemId doc ID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemType": { "type": "string", "enum": ["chapter", "job", "prompt", "income_site"] },
+        "body": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "replyBody": { "type": "string" },
+        "replyByRole": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "itemId", "itemType", "body", "status", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User report for broken link, scam, or copyright with deterministic uid_itemId doc ID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemType": { "type": "string" },
+        "reason": { "type": "string", "enum": ["broken_link", "scam", "copyright", "other"] },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemId", "itemType", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Announcement notice or home banner slider item.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "bannerUrl": { "type": "string" },
+        "linkUrl": { "type": "string" },
+        "noticeType": { "type": "string", "enum": ["notice", "banner"] },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "noticeType", "published", "createdAt", "updatedAt"]
+    },
+    "AdBanner": {
+      "title": "AdBanner",
+      "description": "Admin-managed ad slot banner clearly labeled as advertisement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "linkUrl": { "type": "string" },
+        "placement": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "linkUrl", "placement", "active", "createdAt", "updatedAt"]
+    },
+    "StaticPage": {
+      "title": "StaticPage",
+      "description": "Editable Markdown static page (About, Privacy, Terms, Guide, Copyright).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "content", "published", "updatedAt"]
+    },
+    "ChannelLink": {
+      "title": "ChannelLink",
+      "description": "Official social channel link managed from admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "platform": { "type": "string" },
+        "url": { "type": "string" },
+        "description": { "type": "string" },
+        "order": { "type": "integer" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "platform", "url", "order", "published", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global site settings controlled strictly by the owner.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string" },
+        "defaultTheme": { "type": "string" },
+        "commentsEnabled": { "type": "boolean" },
+        "approvalBeforePublish": { "type": "boolean" },
+        "adsEnabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "spamKeywords": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "defaultTheme", "commentsEnabled", "approvalBeforePublish", "adsEnabled", "maintenanceMode", "updatedAt"]
+    },
+    "StatsCounter": {
+      "title": "StatsCounter",
+      "description": "Separated increment-only counters to avoid content document contention.",
+      "type": "object",
+      "properties": {
+        "views": { "type": "integer" },
+        "downloads": { "type": "integer" },
+        "clicks": { "type": "integer" },
+        "copies": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["views", "downloads", "clicks", "copies", "updatedAt"]
+    },
+    "SearchChunk": {
+      "title": "SearchChunk",
+      "description": "Lightweight chunked search index document under 1 MiB.",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["items", "published", "updatedAt"]
+    },
+    "QuizPlaceholder": {
+      "title": "QuizPlaceholder",
+      "description": "V2 quiz item schema.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "published", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles" },
+    "/users/{userId}/bookmarks/{bookmarkId}": { "schema": { "$ref": "#/entities/BookmarkItem" }, "description": "User bookmarks" },
+    "/staff/{emailId}": { "schema": { "$ref": "#/entities/StaffMember" }, "description": "Staff roles keyed by lowercase email" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Admin audit logs" },
+    "/sections/{sectionId}": { "schema": { "$ref": "#/entities/Section" }, "description": "Learning/creator sections" },
+    "/subsections/{subsectionId}": { "schema": { "$ref": "#/entities/Subsection" }, "description": "Dynamic subsections" },
+    "/chapters/{chapterId}": { "schema": { "$ref": "#/entities/Chapter" }, "description": "Ordered chapters" },
+    "/resources/{resourceId}": { "schema": { "$ref": "#/entities/Resource" }, "description": "Chapter resources" },
+    "/jobs/{jobId}": { "schema": { "$ref": "#/entities/JobPost" }, "description": "Job circulars" },
+    "/prompts/{promptId}": { "schema": { "$ref": "#/entities/PromptItem" }, "description": "Prompt library" },
+    "/services/{serviceId}": { "schema": { "$ref": "#/entities/ServiceItem" }, "description": "Services" },
+    "/incomeSites/{siteId}": { "schema": { "$ref": "#/entities/IncomeSite" }, "description": "Free income sites" },
+    "/comments/{commentId}": { "schema": { "$ref": "#/entities/Comment" }, "description": "Moderated comments" },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "User reports" },
+    "/notices/{noticeId}": { "schema": { "$ref": "#/entities/Notice" }, "description": "Notices and banners" },
+    "/ads/{adId}": { "schema": { "$ref": "#/entities/AdBanner" }, "description": "Ad slots" },
+    "/pages/{pageId}": { "schema": { "$ref": "#/entities/StaticPage" }, "description": "Static Markdown pages" },
+    "/channels/{channelId}": { "schema": { "$ref": "#/entities/ChannelLink" }, "description": "Social channel links" },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Global settings" },
+    "/stats/{statId}": { "schema": { "$ref": "#/entities/StatsCounter" }, "description": "Per-item counters" },
+    "/statsDaily/{dateId}/shards/{shardId}": { "schema": { "$ref": "#/entities/StatsCounter" }, "description": "Sharded daily counters" },
+    "/searchIndex/{chunkId}": { "schema": { "$ref": "#/entities/SearchChunk" }, "description": "Chunked search index" },
+    "/quizzes/{quizId}": { "schema": { "$ref": "#/entities/QuizPlaceholder" }, "description": "V2 quizzes" }
+  }
+}

@@ -1,0 +1,24 @@
+# Optional GitHub Actions workflow if you later add a Flutter Web folder to this repo.
+# Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID strictly inside GitHub Repository Secrets.
+name: Deploy Flutter Web to Cloudflare Pages
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Build Flutter Web (run inside your Flutter Web directory)
+        run: |
+          flutter --version
+          flutter build web --help
+          echo "Point working-directory to your Flutter Web project folder, then run: flutter build web --release"
+      # - uses: cloudflare/wrangler-action@v3
+      #   with:
+      #     apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      #     accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      #     command: pages deploy build/web --project-name=hossain-sobuj

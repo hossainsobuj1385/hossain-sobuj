@@ -1,0 +1,636 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Identity & Validation Helpers ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-\\.@]+$');
+    }
+    function isValidDocId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function hasVerifiedEmail() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    // Bootstrapped Owner (verified email only — never relies on client claims or hardcoded password)
+    function isOwner() {
+      return hasVerifiedEmail() && userEmailLower() == 'ha2420331@gmail.com';
+    }
+
+    function staffPath() {
+      return /databases/$(database)/documents/staff/$(userEmailLower());
+    }
+    function isActiveStaff() {
+      return hasVerifiedEmail() &&
+        exists(staffPath()) &&
+        get(staffPath()).data.active == true;
+    }
+    function isAdmin() {
+      return isOwner() || (isActiveStaff() && get(staffPath()).data.role == 'admin');
+    }
+    function isStaff() {
+      return isOwner() || isActiveStaff();
+    }
+    function canPublish() {
+      return isOwner() || isAdmin() || (isActiveStaff() && get(staffPath()).data.canPublish == true);
+    }
+    function canDelete() {
+      return isOwner() || isAdmin() || (isActiveStaff() && get(staffPath()).data.canDelete == true);
+    }
+    function canModerate() {
+      return isOwner() || isAdmin() || (isActiveStaff() && get(staffPath()).data.canModerate == true);
+    }
+    function canManageUsers() {
+      return isOwner() || isAdmin() || (isActiveStaff() && get(staffPath()).data.canManageUsers == true);
+    }
+    function canManageAds() {
+      return isOwner() || isAdmin() || (isActiveStaff() && get(staffPath()).data.canManageAds == true);
+    }
+    function canEditContent() {
+      return isOwner() || isAdmin() || (isActiveStaff() && get(staffPath()).data.canEditContent == true);
+    }
+    function isNotBlocked() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == false
+      );
+    }
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+    function isSafeOptionalUrl(data, key) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= 1000 && (data[key].size() == 0 || data[key].matches('^https://.*')));
+    }
+    function isSafeOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.email is string && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.blocked is bool &&
+        isSafeOptionalUrl(data, 'photoUrl') &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBookmark(data) {
+      return data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
+        data.itemType in ['chapter', 'job', 'prompt', 'service', 'income_site'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isSafeOptionalString(data, 'subtitle', 300) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidStaffMember(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.role in ['admin', 'moderator'] &&
+        data.active is bool &&
+        data.addedBy is string && data.addedBy.size() <= 200 &&
+        (!('canPublish' in data) || data.canPublish is bool) &&
+        (!('canDelete' in data) || data.canDelete is bool) &&
+        (!('canManageUsers' in data) || data.canManageUsers is bool) &&
+        (!('canManageAds' in data) || data.canManageAds is bool) &&
+        (!('canModerate' in data) || data.canModerate is bool) &&
+        (!('canEditContent' in data) || data.canEditContent is bool) &&
+        isValidTimestamp(data.addedAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid is string && data.actorUid.size() <= 128 &&
+        data.actorEmail is string && data.actorEmail.size() <= 200 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetCollection is string && data.targetCollection.size() <= 80 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.summary is string && data.summary.size() <= 500 &&
+        isValidTimestamp(data.createdAt) &&
+        (!('expireAt' in data) || data.expireAt == null || data.expireAt is timestamp);
+    }
+
+    function isValidSection(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64 &&
+        isSafeOptionalString(data, 'description', 400) &&
+        data.order is int && data.order >= 0 && data.order <= 1000 &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubsection(data) {
+      return data.sectionId is string && data.sectionId.size() >= 1 && data.sectionId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isSafeOptionalString(data, 'description', 400) &&
+        data.order is int && data.order >= 0 && data.order <= 1000 &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChapter(data) {
+      return data.sectionId is string && data.sectionId.size() >= 1 && data.sectionId.size() <= 128 &&
+        data.subsectionId is string && data.subsectionId.size() >= 1 && data.subsectionId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isSafeOptionalString(data, 'markdownBody', 30000) &&
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || data.tags[0] is string))) &&
+        data.order is int && data.order >= 0 && data.order <= 10000 &&
+        isSafeOptionalString(data, 'creatorName', 150) &&
+        isSafeOptionalUrl(data, 'creatorSourceUrl') &&
+        data.published is bool &&
+        (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is timestamp) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidResource(data) {
+      return data.chapterId is string && data.chapterId.size() >= 1 && data.chapterId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.resourceType in ['pdf', 'video', 'link', 'text'] &&
+        data.primaryUrl is string && data.primaryUrl.size() <= 1000 &&
+        isSafeOptionalUrl(data, 'telegramUrl') &&
+        isSafeOptionalUrl(data, 'whatsappUrl') &&
+        (!('videoProvider' in data) || data.videoProvider in ['youtube', 'cloudflare_r2', 'external', 'none']) &&
+        isSafeOptionalString(data, 'creatorName', 150) &&
+        isSafeOptionalUrl(data, 'creatorUrl') &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidJob(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.organization is string && data.organization.size() >= 1 && data.organization.size() <= 150 &&
+        data.category in ['govt', 'bank', 'private', 'ngo', 'teacher', 'defense'] &&
+        data.deadline is string && data.deadline.size() >= 4 && data.deadline.size() <= 40 &&
+        isSafeOptionalString(data, 'salary', 120) &&
+        isSafeOptionalString(data, 'eligibility', 1000) &&
+        isSafeOptionalString(data, 'ageLimit', 120) &&
+        isSafeOptionalUrl(data, 'applyUrl') &&
+        isSafeOptionalUrl(data, 'circularUrl') &&
+        isSafeOptionalUrl(data, 'syllabusUrl') &&
+        isSafeOptionalUrl(data, 'resultUrl') &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPrompt(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.promptText is string && data.promptText.size() >= 1 && data.promptText.size() <= 8000 &&
+        isSafeOptionalUrl(data, 'sampleImageUrl') &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidService(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+        data.price is string && data.price.size() <= 100 &&
+        data.contactUrl is string && data.contactUrl.size() <= 500 &&
+        isSafeOptionalString(data, 'testimonial', 1000) &&
+        data.customerConsent is bool &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidIncomeSite(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isSafeOptionalUrl(data, 'logoUrl') &&
+        data.link is string && data.link.size() <= 500 && data.link.matches('^https://.*') &&
+        data.workType is string && data.workType.size() <= 120 &&
+        isSafeOptionalString(data, 'paymentMethods', 200) &&
+        isSafeOptionalString(data, 'minWithdrawal', 80) &&
+        data.worksFromBangladesh is bool &&
+        isSafeOptionalString(data, 'howTo', 2000) &&
+        data.riskLabel in ['verified', 'caution'] &&
+        isSafeOptionalString(data, 'referralDisclosure', 300) &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidComment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
+        data.itemType in ['chapter', 'job', 'prompt', 'income_site'] &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 1000 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isSafeOptionalString(data, 'replyBody', 1000) &&
+        isSafeOptionalString(data, 'replyByRole', 40) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
+        data.itemType is string && data.itemType.size() >= 1 && data.itemType.size() <= 40 &&
+        data.reason in ['broken_link', 'scam', 'copyright', 'other'] &&
+        isSafeOptionalString(data, 'details', 800) &&
+        data.status in ['pending', 'reviewed', 'resolved'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotice(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.body is string && data.body.size() <= 1500 &&
+        isSafeOptionalUrl(data, 'bannerUrl') &&
+        isSafeOptionalUrl(data, 'linkUrl') &&
+        data.noticeType in ['notice', 'banner'] &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAd(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        isSafeOptionalUrl(data, 'imageUrl') &&
+        data.linkUrl is string && data.linkUrl.size() <= 500 && data.linkUrl.matches('^https://.*') &&
+        data.placement is string && data.placement.size() <= 60 &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStaticPage(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.content is string && data.content.size() <= 40000 &&
+        data.published is bool &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChannel(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 60 &&
+        data.url is string && data.url.size() <= 500 && data.url.matches('^https://.*') &&
+        isSafeOptionalString(data, 'description', 300) &&
+        data.order is int && data.order >= 0 && data.order <= 1000 &&
+        data.published is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSettings(data) {
+      return data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
+        data.defaultTheme is string && data.defaultTheme.size() <= 30 &&
+        data.commentsEnabled is bool &&
+        data.approvalBeforePublish is bool &&
+        data.adsEnabled is bool &&
+        data.maintenanceMode is bool &&
+        isSafeOptionalString(data, 'spamKeywords', 2000) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStatsDoc(data) {
+      return data.views is int && data.views >= 0 &&
+        data.downloads is int && data.downloads >= 0 &&
+        data.clicks is int && data.clicks >= 0 &&
+        data.copies is int && data.copies >= 0 &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isOneStepIncrement() {
+      let dViews = incoming().views - existing().views;
+      let dDownloads = incoming().downloads - existing().downloads;
+      let dClicks = incoming().clicks - existing().clicks;
+      let dCopies = incoming().copies - existing().copies;
+      return dViews >= 0 && dViews <= 1 &&
+        dDownloads >= 0 && dDownloads <= 1 &&
+        dClicks >= 0 && dClicks <= 1 &&
+        dCopies >= 0 && dCopies <= 1 &&
+        (dViews + dDownloads + dClicks + dCopies) >= 1;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users (PII isolated; user cannot self-promote or unblock)
+    match /users/{userId} {
+      allow get: if isValidDocId(userId) && isSignedIn() && (request.auth.uid == userId || canManageUsers());
+      allow list: if canManageUsers();
+      allow create: if isValidDocId(userId) &&
+        isSignedIn() && request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().blocked == false &&
+        incoming().keys().hasAll(['userId', 'email', 'displayName', 'blocked', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'displayName', 'photoUrl', 'blocked', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+      allow update: if isValidDocId(userId) && isSignedIn() && isValidUserProfile(incoming()) && (
+        (
+          request.auth.uid == userId &&
+          incoming().userId == existing().userId &&
+          incoming().blocked == existing().blocked &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'email', 'updatedAt'])
+        ) || (
+          canManageUsers() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'updatedAt'])
+        )
+      );
+      allow delete: if isOwner();
+
+      // User Bookmarks
+      match /bookmarks/{bookmarkId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isValidDocId(bookmarkId) &&
+          isSignedIn() && request.auth.uid == userId &&
+          incoming().keys().hasAll(['itemId', 'itemType', 'title', 'createdAt']) &&
+          incoming().keys().hasOnly(['itemId', 'itemType', 'title', 'subtitle', 'createdAt']) &&
+          isValidBookmark(incoming());
+        allow delete: if isValidDocId(bookmarkId) && isSignedIn() && request.auth.uid == userId;
+      }
+    }
+
+    // 2. Staff (keyed by lowercase email; owner-only management)
+    match /staff/{emailId} {
+      allow get: if isValidId(emailId) && hasVerifiedEmail() && (isOwner() || userEmailLower() == emailId);
+      allow list: if isOwner();
+      allow create: if isValidId(emailId) && isOwner() &&
+        incoming().email == emailId &&
+        isValidStaffMember(incoming());
+      allow update: if isValidId(emailId) && isOwner() &&
+        incoming().email == existing().email &&
+        incoming().addedAt == existing().addedAt &&
+        isValidStaffMember(incoming());
+      allow delete: if isValidId(emailId) && isOwner();
+    }
+
+    // 3. Audit Logs (owner reads/purges; active staff creates)
+    match /auditLogs/{logId} {
+      allow get, list: if isOwner();
+      allow create: if isValidDocId(logId) && isStaff() &&
+        incoming().actorUid == request.auth.uid &&
+        isValidAuditLog(incoming());
+      allow delete: if isValidDocId(logId) && isOwner();
+    }
+
+    // 4. Learning + Creator Dynamic Hierarchy
+    match /sections/{sectionId} {
+      allow get: if isValidDocId(sectionId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(sectionId) && isValidSection(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(sectionId) && isValidSection(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(sectionId) && canDelete();
+    }
+
+    match /subsections/{subsectionId} {
+      allow get: if isValidDocId(subsectionId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(subsectionId) && isValidSubsection(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(subsectionId) && isValidSubsection(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(subsectionId) && canDelete();
+    }
+
+    match /chapters/{chapterId} {
+      allow get: if isValidDocId(chapterId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(chapterId) && isValidChapter(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(chapterId) && isValidChapter(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(chapterId) && canDelete();
+    }
+
+    match /resources/{resourceId} {
+      allow get: if isValidDocId(resourceId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(resourceId) && isValidResource(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(resourceId) && isValidResource(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(resourceId) && canDelete();
+    }
+
+    // 5. Jobs
+    match /jobs/{jobId} {
+      allow get: if isValidDocId(jobId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(jobId) && isValidJob(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(jobId) && isValidJob(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(jobId) && canDelete();
+    }
+
+    // 6. Prompts
+    match /prompts/{promptId} {
+      allow get: if isValidDocId(promptId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(promptId) && isValidPrompt(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(promptId) && isValidPrompt(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(promptId) && canDelete();
+    }
+
+    // 7. Services
+    match /services/{serviceId} {
+      allow get: if isValidDocId(serviceId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(serviceId) && isValidService(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(serviceId) && isValidService(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(serviceId) && canDelete();
+    }
+
+    // 8. Free Income Sites
+    match /incomeSites/{siteId} {
+      allow get: if isValidDocId(siteId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(siteId) && isValidIncomeSite(incoming()) && (
+        (incoming().published == false && canEditContent()) ||
+        (incoming().published == true && canPublish())
+      );
+      allow update: if isValidDocId(siteId) && isValidIncomeSite(incoming()) &&
+        incoming().createdAt == existing().createdAt && (
+          (incoming().published == existing().published && canEditContent()) ||
+          (incoming().published != existing().published && canPublish())
+        );
+      allow delete: if isValidDocId(siteId) && canDelete();
+    }
+
+    // 9. Comments (deterministic uid_itemId)
+    match /comments/{commentId} {
+      allow get: if isValidDocId(commentId) && (existing().status == 'approved' || isStaff() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if existing().status == 'approved' || isStaff() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidDocId(commentId) &&
+        hasVerifiedEmail() &&
+        isNotBlocked() &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        commentId == request.auth.uid + '_' + incoming().itemId &&
+        isValidComment(incoming());
+      allow update: if isValidDocId(commentId) && isValidComment(incoming()) && canModerate() &&
+        incoming().userId == existing().userId &&
+        incoming().itemId == existing().itemId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'replyBody', 'replyByRole', 'updatedAt']);
+      allow delete: if isValidDocId(commentId) && canDelete();
+    }
+
+    // 10. Reports (deterministic uid_itemId)
+    match /reports/{reportId} {
+      allow get: if isValidDocId(reportId) && (isStaff() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isStaff();
+      allow create: if isValidDocId(reportId) &&
+        hasVerifiedEmail() &&
+        isNotBlocked() &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        reportId == request.auth.uid + '_' + incoming().itemId &&
+        isValidReport(incoming());
+      allow update: if isValidDocId(reportId) && isValidReport(incoming()) && canModerate() &&
+        incoming().userId == existing().userId &&
+        incoming().itemId == existing().itemId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidDocId(reportId) && canDelete();
+    }
+
+    // 11. Notices & Banners
+    match /notices/{noticeId} {
+      allow get: if isValidDocId(noticeId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create: if isValidDocId(noticeId) && isValidNotice(incoming()) && canPublish();
+      allow update: if isValidDocId(noticeId) && isValidNotice(incoming()) && canPublish() &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidDocId(noticeId) && canDelete();
+    }
+
+    // 12. Ad Slots
+    match /ads/{adId} {
+      allow get: if isValidDocId(adId) && (existing().active == true || canManageAds());
+      allow list: if existing().active == true || canManageAds();
+      allow create: if isValidDocId(adId) && isValidAd(incoming()) && canManageAds();
+      allow update: if isValidDocId(adId) && isValidAd(incoming()) && canManageAds() &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidDocId(adId) && canManageAds();
+    }
+
+    // 13. Static Pages
+    match /pages/{pageId} {
+      allow get: if isValidDocId(pageId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create, update: if isValidDocId(pageId) && isValidStaticPage(incoming()) && canPublish();
+      allow delete: if isValidDocId(pageId) && isOwner();
+    }
+
+    // 14. Channels
+    match /channels/{channelId} {
+      allow get: if isValidDocId(channelId) && (existing().published == true || isStaff());
+      allow list: if existing().published == true || isStaff();
+      allow create, update: if isValidDocId(channelId) && isValidChannel(incoming()) && canPublish();
+      allow delete: if isValidDocId(channelId) && canDelete();
+    }
+
+    // 15. Global Settings (owner writes; signed-in reads public doc)
+    match /settings/{settingId} {
+      allow get: if isValidDocId(settingId) && (settingId == 'public' || isOwner());
+      allow list: if isOwner();
+      allow create, update: if isValidDocId(settingId) && isOwner() && isValidSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 16. Separated Counters (strictly +1 increments only)
+    match /stats/{statId} {
+      allow get: if isValidDocId(statId);
+      allow list: if isStaff();
+      allow create: if isValidDocId(statId) && isSignedIn() && isValidStatsDoc(incoming()) &&
+        incoming().views <= 1 && incoming().downloads <= 1 && incoming().clicks <= 1 && incoming().copies <= 1;
+      allow update: if isValidDocId(statId) && isSignedIn() && isValidStatsDoc(incoming()) && isOneStepIncrement();
+      allow delete: if false;
+    }
+
+    match /statsDaily/{dateId}/shards/{shardId} {
+      allow get: if isValidDocId(dateId) && shardId.matches('^[0-9]$') && isSignedIn();
+      allow list: if isStaff();
+      allow create: if isValidDocId(dateId) && shardId.matches('^[0-9]$') && isSignedIn() &&
+        isValidStatsDoc(incoming()) &&
+        incoming().views <= 1 && incoming().downloads <= 1 && incoming().clicks <= 1 && incoming().copies <= 1;
+      allow update: if isValidDocId(dateId) && shardId.matches('^[0-9]$') && isSignedIn() &&
+        isValidStatsDoc(incoming()) && isOneStepIncrement();
+      allow delete: if false;
+    }
+
+    // 17. Search Index (chunked)
+    match /searchIndex/{chunkId} {
+      allow get, list: if existing().published == true || isStaff();
+      allow create, update: if isValidDocId(chunkId) && canPublish() &&
+        incoming().items is list && incoming().items.size() <= 1000 &&
+        incoming().published is bool && isValidTimestamp(incoming().updatedAt);
+      allow delete: if isValidDocId(chunkId) && isOwner();
+    }
+
+    // 18. V2 Quizzes placeholder
+    match /quizzes/{quizId} {
+      allow get, list: if existing().published == true || isStaff();
+      allow create, update: if isValidDocId(quizId) && canPublish() &&
+        incoming().title is string && incoming().title.size() <= 200 &&
+        incoming().published is bool && isValidTimestamp(incoming().updatedAt);
+      allow delete: if isValidDocId(quizId) && canDelete();
+    }
+  }
+}
