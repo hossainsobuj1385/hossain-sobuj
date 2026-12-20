@@ -1,24 +1,51 @@
-# Optional GitHub Actions workflow if you later add a Flutter Web folder to this repo.
-# Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID strictly inside GitHub Repository Secrets.
-name: Deploy Flutter Web to Cloudflare Pages
+name: Hossain Sobuj Repo Check
+
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
+    inputs: {}
 
 jobs:
-  deploy:
+  verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-      - name: Build Flutter Web (run inside your Flutter Web directory)
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Firebase and project config JSON files
         run: |
-          flutter --version
-          flutter build web --help
-          echo "Point working-directory to your Flutter Web project folder, then run: flutter build web --release"
-      # - uses: cloudflare/wrangler-action@v3
-      #   with:
-      #     apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      #     accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      #     command: pages deploy build/web --project-name=hossain-sobuj
+          python3 - <<'EOF'
+          import json, os, sys
+
+          required_json = [
+              "firebase.json",
+              "firestore.indexes.json",
+              "metadata.json",
+              "app/google-services.json",
+          ]
+          for path in required_json:
+              if not os.path.exists(path):
+                  print(f"Missing required file: {path}")
+                  sys.exit(1)
+              with open(path, "r", encoding="utf-8") as f:
+                  json.load(f)
+              print(f"OK JSON: {path}")
+
+          if os.path.exists(".env"):
+              print("ERROR: .env should not be committed to GitHub!")
+              sys.exit(1)
+
+          if not os.path.exists("firestore.rules"):
+              print("Missing firestore.rules")
+              sys.exit(1)
+          print("OK: firestore.rules present and no .env committed")
+          EOF
+
+      - name: Check Android project structure
+        run: |
+          test -f app/build.gradle.kts
+          test -f settings.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+          echo "Android project structure OK"
