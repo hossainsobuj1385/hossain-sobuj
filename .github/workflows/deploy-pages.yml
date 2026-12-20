@@ -23,7 +23,6 @@ jobs:
               "firebase.json",
               "firestore.indexes.json",
               "metadata.json",
-              "app/google-services.json",
           ]
           for path in required_json:
               if not os.path.exists(path):
@@ -32,6 +31,14 @@ jobs:
               with open(path, "r", encoding="utf-8") as f:
                   json.load(f)
               print(f"OK JSON: {path}")
+
+          gs_path = "app/google-services.json"
+          if os.path.exists(gs_path):
+              with open(gs_path, "r", encoding="utf-8") as f:
+                  json.load(f)
+              print(f"OK JSON: {gs_path}")
+          else:
+              print(f"::warning::Optional in GitHub repo: {gs_path} is not committed (expected when pushed from AI Studio). Add it locally or via GitHub Secrets when building APK.")
 
           if os.path.exists(".env"):
               print("ERROR: .env should not be committed to GitHub!")
