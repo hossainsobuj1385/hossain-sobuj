@@ -12,9 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Verify Firebase and project config JSON files
+        env:
+          HAS_GS_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON != '' }}
         run: |
           python3 - <<'EOF'
           import json, os, sys
@@ -37,8 +39,10 @@ jobs:
               with open(gs_path, "r", encoding="utf-8") as f:
                   json.load(f)
               print(f"OK JSON: {gs_path}")
+          elif os.environ.get("HAS_GS_SECRET") == "true":
+              print("OK: GOOGLE_SERVICES_JSON GitHub Secret is configured (will be injected during APK build).")
           else:
-              print(f"::warning::Optional in GitHub repo: {gs_path} is not committed (expected when pushed from AI Studio). Add it locally or via GitHub Secrets when building APK.")
+              print(f"::warning::Optional in GitHub repo: {gs_path} is not committed. Set GOOGLE_SERVICES_JSON secret before building APK.")
 
           if os.path.exists(".env"):
               print("ERROR: .env should not be committed to GitHub!")
